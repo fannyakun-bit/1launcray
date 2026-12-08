@@ -1,0 +1,47 @@
+name: Build Android Launcher APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      badge:
+        description: "Sertakan layanan badge notifikasi (Play Protect bisa memblokir pemasangan APK ini)"
+        type: boolean
+        default: false
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      # PENTING: pakai RELEASE (R8 + optimasi). Compose di build debug jauh lebih lambat,
+      # jadi launcher terasa lag kalau yang dipasang APK debug.
+      - name: Build release APK
+        run: gradle --no-daemon assembleRelease -PbadgeListener=${{ inputs.badge || 'false' }}
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: oneui-style-launcher-release
+          path: app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+          retention-days: 14
