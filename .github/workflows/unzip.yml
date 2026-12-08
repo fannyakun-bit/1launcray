@@ -1,0 +1,46 @@
+name: Ekstrak zip ke repo
+on:
+  workflow_dispatch:
+  push:
+    paths: ['*.zip']
+permissions:
+  contents: write
+  actions: write
+concurrency:
+  group: unzip-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  unzip:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Ekstrak
+        run: |
+          # zip paling baru di root repo (kalau ada lebih dari satu)
+          Z=$(ls -t *.zip 2>/dev/null | head -n1)
+          if [ -z "$Z" ]; then echo "tidak ada zip"; exit 0; fi
+          echo "Mengekstrak: $Z"
+          rm -rf /tmp/x && mkdir -p /tmp/x
+          unzip -q "$Z" -d /tmp/x
+          # isi zip bisa 1 folder induk (mis. Laucnheray-main/) atau langsung di akar
+          SRC=$(find /tmp/x -mindepth 1 -maxdepth 1 -type d | head -n1)
+          if [ -z "$SRC" ] || [ ! -f "$SRC/settings.gradle.kts" ]; then SRC=/tmp/x; fi
+          if [ ! -f "$SRC/settings.gradle.kts" ]; then echo "zip tidak berisi proyek Gradle (settings.gradle.kts tidak ada)"; exit 1; fi
+          # workflow tidak ikut ditimpa (push dengan GITHUB_TOKEN tidak boleh mengubah .github/workflows)
+          rm -rf "$SRC/.github"
+          rm -rf app/src
+          cp -a "$SRC"/. .
+          rm -f "$Z"
+          grep -n "versionName" app/build.gradle.kts
+      - name: Commit
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "Ekstrak dari zip" || echo "tidak ada perubahan"
+          git push
+      # Push dari GITHUB_TOKEN TIDAK memicu workflow lain, jadi build harus dipanggil manual di sini.
+      - name: Jalankan build APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run build-apk.yml --ref "${{ github.ref_name }}"
